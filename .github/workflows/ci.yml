@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
 
 env:
-  # Parámetros reducidos para que el entrenamiento de CI sea rápido
   N_USERS: "2000"
   N_PRODUCTS: "500"
   N_INTERACTIONS: "20000"
@@ -33,8 +32,8 @@ jobs:
 
       - name: Ejecutar pruebas unitarias e de integración
         env:
-        PYTHONPATH: core:api:.
-        run: pytest -q tests
+          PYTHONPATH: core:api:.
+        run: pytest -q -p no:cacheprovider tests
 
       - name: Validar docker-compose
         run: |
@@ -69,7 +68,6 @@ jobs:
 
   deploy-local:
     name: Despliegue en runner local
-    # Se ejecuta solo de forma manual, en un runner propio con la etiqueta shopfast-local
     if: github.event_name == 'workflow_dispatch'
     needs: docker-smoke
     runs-on: [self-hosted, shopfast-local]

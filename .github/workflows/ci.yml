@@ -33,7 +33,7 @@ jobs:
 
       - name: Ejecutar pruebas unitarias e de integración
         env:
-          PYTHONPATH: core:.
+        PYTHONPATH: core:api:.
         run: pytest -q tests
 
       - name: Validar docker-compose

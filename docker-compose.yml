@@ -84,14 +84,13 @@ services:
     networks: [frontend]
     restart: unless-stopped
 
+
   tests:
     profiles: ["test"]
     build:
       context: .
       dockerfile: api/Dockerfile
-    command: ["pytest", "-q", "tests"]
-    environment:
-      PYTHONPATH: /app/core:/app
+    command: ["pytest", "-q", "-p", "no:cacheprovider", "tests"]
 
 volumes:
   shared_data:

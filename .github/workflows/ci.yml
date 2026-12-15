@@ -1,0 +1,87 @@
+name: CI/CD ShopFast
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # Parámetros reducidos para que el entrenamiento de CI sea rápido
+  N_USERS: "2000"
+  N_PRODUCTS: "500"
+  N_INTERACTIONS: "20000"
+  N_EPOCHS: "5"
+  EVAL_USERS: "200"
+
+jobs:
+  build-and-test:
+    name: Build, lint y pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias de la API y pruebas
+        run: pip install -r api/requirements.txt
+
+      - name: Verificar sintaxis Python
+        run: python -m compileall -q core api data training tests frontend
+
+      - name: Ejecutar pruebas unitarias e de integración
+        env:
+          PYTHONPATH: core:.
+        run: pytest -q tests
+
+      - name: Validar docker-compose
+        run: |
+          cp .env.example .env
+          docker compose config -q
+
+  docker-smoke:
+    name: Entrenar, levantar y probar con Docker
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar .env
+        run: cp .env.example .env
+
+      - name: Construir y levantar servicios
+        run: docker compose up -d --build --wait --wait-timeout 900
+
+      - name: Prueba de humo
+        env:
+          API_KEY: cambia-esta-clave-por-una-larga-y-aleatoria
+        run: ./scripts/smoke_test.sh
+
+      - name: Logs en caso de fallo
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Apagar servicios
+        if: always()
+        run: docker compose down -v
+
+  deploy-local:
+    name: Despliegue en runner local
+    # Se ejecuta solo de forma manual, en un runner propio con la etiqueta shopfast-local
+    if: github.event_name == 'workflow_dispatch'
+    needs: docker-smoke
+    runs-on: [self-hosted, shopfast-local]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar .env desde secretos
+        env:
+          API_KEY: ${{ secrets.SHOPFAST_API_KEY }}
+        run: |
+          cp .env.example .env
+          sed -i "s|^API_KEY=.*|API_KEY=${API_KEY}|" .env
+
+      - name: Desplegar localmente
+        run: ./scripts/deploy_local.sh

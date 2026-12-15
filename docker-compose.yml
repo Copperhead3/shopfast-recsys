@@ -1,0 +1,103 @@
+name: shopfast-recsys
+
+services:
+  data-generator:
+    build:
+      context: .
+      dockerfile: training/Dockerfile
+    command: ["python", "data/generate_data.py"]
+    environment:
+      N_USERS: ${N_USERS:-50000}
+      N_PRODUCTS: ${N_PRODUCTS:-5000}
+      N_INTERACTIONS: ${N_INTERACTIONS:-150000}
+      SEED: ${SEED:-42}
+      DATA_DIR: /data
+    volumes:
+      - shared_data:/data
+    networks: [backend]
+    restart: "no"
+
+  trainer:
+    build:
+      context: .
+      dockerfile: training/Dockerfile
+    command: ["python", "training/train.py"]
+    environment:
+      DATA_DIR: /data
+      MODELS_DIR: /models
+      N_FACTORS: ${N_FACTORS:-50}
+      N_EPOCHS: ${N_EPOCHS:-20}
+      LEARNING_RATE: ${LEARNING_RATE:-0.005}
+      REG: ${REG:-0.02}
+      EVAL_USERS: ${EVAL_USERS:-2000}
+      SEED: ${SEED:-42}
+    volumes:
+      - shared_data:/data:ro
+      - models:/models
+    depends_on:
+      data-generator:
+        condition: service_completed_successfully
+    networks: [backend]
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      API_KEY: ${API_KEY:?Define API_KEY en el archivo .env}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-100}
+      DATA_DIR: /data
+      MODELS_DIR: /models
+      STATE_DB: /state/interactions.db
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - shared_data:/data:ro
+      - models:/models:ro
+      - api_state:/state
+    depends_on:
+      trainer:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks: [backend, frontend]
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ./frontend
+    environment:
+      API_URL: http://api:8000
+      API_KEY: ${API_KEY:?Define API_KEY en el archivo .env}
+      API_TIMEOUT_S: "2"
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [frontend]
+    restart: unless-stopped
+
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    command: ["pytest", "-q", "tests"]
+    environment:
+      PYTHONPATH: /app/core:/app
+
+volumes:
+  shared_data:
+  models:
+  api_state:
+
+networks:
+  backend:
+  frontend:
